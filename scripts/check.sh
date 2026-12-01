@@ -74,7 +74,7 @@ fi
 
 for f in plugin/rules/*.md plugin/agents/*.md; do
   [ -e "$f" ] || continue
-  for x in $(grep -oE 'skill://[a-z0-9-]+<?' "$f" | grep -v '<$' | sed 's#^skill://##' | sort -u); do
+  for x in $(grep -oE 'skill://(pstack/)?[a-z0-9<-]+' "$f" | grep -v '<' | sed -E 's#^skill://(pstack/)?##' | sort -u); do
     [ -d "plugin/skills/$x" ] || fail "unknown skill skill://$x in $f"
   done
 done
