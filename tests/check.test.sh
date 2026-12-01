@@ -63,9 +63,15 @@ expect empty-skills 1 'FAIL: no skills under plugin/skills'
 
 valid_root "$tmp/rule-dangling"
 mkdir -p "$tmp/rule-dangling/plugin/rules"
-printf -- '---\nalwaysApply: true\n---\nRead `skill://a`, `skill://a/references/x.md`, `skill://principle-<name>`, then `skill://gone`.\n' \
+printf -- '---\nalwaysApply: true\n---\nRead `skill://a`, `skill://a/references/x.md`, `skill://principle-<name>`, then `skill://pstack/gone`.\n' \
   > "$tmp/rule-dangling/plugin/rules/r.md"
 expect rule-dangling 1 'FAIL: unknown skill skill://gone in plugin/rules/r.md'
+
+valid_root "$tmp/rule-namespaced"
+mkdir -p "$tmp/rule-namespaced/plugin/rules"
+printf -- '---\nalwaysApply: true\n---\nRead `skill://pstack/a`, `skill://pstack/a/x.md`, or `skill://pstack/<skill>`.\n' \
+  > "$tmp/rule-namespaced/plugin/rules/r.md"
+expect rule-namespaced 0 'OK: 1 skills, 1 agents'
 
 valid_root "$tmp/autoload-dangling"
 printf -- '---\nname: poteto-agent\ndescription: d\nautoloadSkills: [a, gone]\n---\nbody\n' > "$tmp/autoload-dangling/plugin/agents/poteto-agent.md"
