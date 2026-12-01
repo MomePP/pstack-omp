@@ -63,9 +63,14 @@ expect empty-skills 1 'FAIL: no skills under plugin/skills'
 
 valid_root "$tmp/rule-dangling"
 mkdir -p "$tmp/rule-dangling/plugin/rules"
-printf -- '---\nalwaysApply: true\n---\nRead `skill://a`, `skill://a/references/x.md`, `skill://principle-<name>`, then `skill://pstack/gone`.\n' \
+printf -- '---\nalwaysApply: true\n---\nRead `skill://a`, `skill://a/references/x.md`, `skill://principle-<name>`, then `skill://gone`.\n' \
   > "$tmp/rule-dangling/plugin/rules/r.md"
 expect rule-dangling 1 'FAIL: unknown skill skill://gone in plugin/rules/r.md'
+
+valid_root "$tmp/rule-dangling-namespaced"
+mkdir -p "$tmp/rule-dangling-namespaced/plugin/rules"
+printf -- '---\nalwaysApply: true\n---\nRead `skill://pstack/gone`.\n' > "$tmp/rule-dangling-namespaced/plugin/rules/r.md"
+expect rule-dangling-namespaced 1 'FAIL: unknown skill skill://gone in plugin/rules/r.md'
 
 valid_root "$tmp/rule-namespaced"
 mkdir -p "$tmp/rule-namespaced/plugin/rules"
