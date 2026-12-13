@@ -22,7 +22,7 @@ pstack skills name Claude Code tools, agents, models, and paths. On OMP use thes
 | `isolation: "worktree"` | the `task` tool's isolation option when it offers one; otherwise give each writing worker its own output directory |
 | `AskUserQuestion` | `ask` |
 | `TaskCreate` / `TaskUpdate` / `TodoWrite`, the `todo.md` fallback | `todo` (always available on OMP; never write `todo.md`). A playbook step's `skip: <reason>` = `drop` the step and state the reason in the same turn |
-| `ScheduleWakeup` | an `async` `bash` job `sleep <seconds>` with `timeout` set above `<seconds>` (OMP caps it at 3600), whose completion wakes you; never sleep-poll |
+| `ScheduleWakeup`; whether the session can wake itself after the turn ends | a plain `bash` call `sleep <seconds>` with `timeout` set above `<seconds>` (OMP clamps it to 3600; for a longer wait, arm the next one on each wake). Never end it with `&`: OMP backgrounds the call after 60 s and its result starts a new turn after yours has ended, while a quiet `&` child may finish without one. The session can wake itself while it stays open: interactive, RPC (Paseo), and print mode unless `async.printWake` is off without `--wait-async`. Never sleep-poll |
 | `/loop`, the `loop` skill | to pace your own re-checks, the `ScheduleWakeup` row; for a prompt the user wants repeated, give them OMP's interactive `/loop [count\|duration] [--while\|--until '<command>'] [prompt]` line to type |
 | `WebSearch`, `WebFetch` | `web_search`; `read <url>` for a known page |
 | `~/.claude/projects/<encoded-cwd>/` transcripts | `~/.omp/agent/sessions/<encoded-cwd>/` session files; `history://<id>` for registered agents |
