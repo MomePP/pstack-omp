@@ -32,13 +32,19 @@ git -c advice.detachedHead=false clone -q --depth 1 --branch "$tag" "$src" "$tmp
   || { echo "sync: cannot clone $repo at $tag" >&2; exit 1; }
 
 # Prints the part of an upstream file that plugin/agents or plugin/rules port by hand, so a change elsewhere in it
-# does not hold the sync. Returns 1 for a file with nothing to port.
+# does not hold the sync. Returns 1 for a file with nothing to port, 2 when the ported part is not found.
 ported_part() { # path
   local file="$tmp/up/$1"
   case $1 in
-    plugins/pstack/omp/index.mjs) awk '/^[[:space:]]*const adapter = `/ { f = 1 } f { print } f && /`;[[:space:]]*$/ { exit }' "$file" ;;
+    plugins/pstack/omp/index.mjs) # the prompt text OMP gets: adapter, mandate file, how instructions() joins them, who gets it
+      awk '/^[[:space:]]*const adapter = `/ { f = 1; found = 1 }
+        f { print; if (/(^|[^\\])`;[[:space:]]*$/) f = 0; next }
+        /^function instructions\(/ { g = 1 }
+        g || /^const mandate =|systemPrompt:/ { print }
+        g && /^}/ { g = 0 }
+        END { exit !found }' "$file" || return 2 ;;
     plugins/pstack/omp/*.mjs) return 1 ;; # extension code: this repo ships rules instead of the extension
-    */omp-tools.md) awk '/^## / { skip = ($0 == "## Model names") } !skip' "$file" ;; # pinned agents replace it
+    */omp-tools.md) awk '/^## / { skip = ($0 == "## Model names") } !skip' "$file" ;; # "## Model names" is not ported: pinned agents replace it
     *) cat "$file" ;;
   esac
 }
@@ -49,11 +55,14 @@ while IFS= read -r path; do
   for a in "${verbatim_agents[@]}"; do
     [ "$path" = "plugins/pstack/agents/$a.md" ] && continue 2
   done
-  part=$(ported_part "$path") || continue
-  if [ -z "$part" ]; then
-    unparsed+=("$path")
-    continue
-  fi
+  rc=0
+  part=$(ported_part "$path") || rc=$?
+  case $rc in
+    0) ;;
+    1) continue ;;
+    2) unparsed+=("$path"); continue ;;
+    *) echo "sync: cannot read $path at $tag" >&2; exit 1 ;;
+  esac
   files_tsv+="$path"$'\t'"$(printf '%s\n' "$part" | git hash-object --stdin)"$'\n'
 done < <(git -C "$tmp/up" ls-tree -r --name-only HEAD -- "${watched_paths[@]}")
 files_json=$(printf '%s' "$files_tsv" | jq -R -n '[inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries' | jq -S .)
