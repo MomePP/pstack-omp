@@ -44,8 +44,8 @@ ported_part() { # path
         g && /^}/ { g = 0 }
         END { exit !found }' "$file" || return 2 ;;
     plugins/pstack/omp/*.mjs) return 1 ;; # extension code: this repo ships rules instead of the extension
-    */omp-tools.md) awk '/^## / { skip = ($0 == "## Model names") } !skip' "$file" ;; # "## Model names" is not ported: pinned agents replace it
-    *) cat "$file" ;;
+    */omp-tools.md) awk '/^## / { skip = ($0 == "## Model names") } !skip' "$file" || return 3 ;; # "## Model names" is not ported: pinned agents replace it
+    *) cat "$file" || return 3 ;;
   esac
 }
 
@@ -64,7 +64,7 @@ while IFS= read -r path; do
     *) echo "sync: cannot read $path at $tag" >&2; exit 1 ;;
   esac
   files_tsv+="$path"$'\t'"$(printf '%s\n' "$part" | git hash-object --stdin)"$'\n'
-done < <(git -C "$tmp/up" ls-tree -r --name-only HEAD -- "${watched_paths[@]}")
+done < <(git -c core.quotePath=false -C "$tmp/up" ls-tree -r --name-only HEAD -- "${watched_paths[@]}")
 files_json=$(printf '%s' "$files_tsv" | jq -R -n '[inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries' | jq -S .)
 
 if $ack; then

@@ -118,8 +118,9 @@ assert "ack is idempotent" test -z "$(git -C "$work" status --porcelain)"
 omp="$up/plugins/pstack/omp"
 tools="$up/plugins/pstack/skills/poteto-mode/references/omp-tools.md"
 mkdir -p "$omp" "$(dirname "$tools")"
-write_index() { # adapter-text code-line [mandate-file]
-  printf 'const mandate = read("%s");\nconst adapter = `m\n%s`;\n%s\n' "${3:-context.md}" "$1" "$2" > "$omp/index.mjs"
+write_index() { # adapter-text code-line [mandate-file] [instructions-body]
+  printf 'const mandate = read("%s");\nconst adapter = `m\n%s`;\nfunction instructions(routed) {\n  %s\n}\n%s\n' \
+    "${3:-context.md}" "$1" "${4:-return routed ? adapter + mandate : adapter;}" "$2" > "$omp/index.mjs"
 }
 write_tools() { # tools-row model-text notes-row
   printf '# OMP tool mapping\n\n%s\n\n## Model names\n\n%s\n\n## Per-skill notes\n\n%s\n' "$1" "$2" "$3" > "$tools"
@@ -167,6 +168,24 @@ write_index $'Use \\`task\\`;\nRead skill URLs only.' "export default function (
 tag_up v0.0.2.1.3.3
 out=$(cd "$work" && bash scripts/sync.sh v0.0.2.1.3.3)
 assert "a changed mandate file is reported" test "$(ports "$out")" = 'port: plugins/pstack/omp/index.mjs'
+(cd "$work" && bash scripts/sync.sh --ack v0.0.2.1.3.3 >/dev/null)
+
+write_index $'Use \\`task\\`;\nRead skill URLs only.' "export default function (omp) { omp.on('tool_call', () => {}); }" omp-context.md "return adapter + mandate;"
+tag_up v0.0.2.1.3.4
+out=$(cd "$work" && bash scripts/sync.sh v0.0.2.1.3.4)
+assert "a changed instructions() body is reported" test "$(ports "$out")" = 'port: plugins/pstack/omp/index.mjs'
+
+printf 'agent\n' > "$up/plugins/pstack/agents/ünï.md"
+tag_up v0.0.2.1.3.5
+out=$(cd "$work" && bash scripts/sync.sh v0.0.2.1.3.5)
+assert "a non-ASCII agent path is reported" grep -qx 'port: plugins/pstack/agents/ünï.md' <<<"$out"
+ln -s missing.md "$up/plugins/pstack/agents/dangling.md"
+tag_up v0.0.2.1.3.6
+rc=0
+(cd "$work" && bash scripts/sync.sh v0.0.2.1.3.6 >/dev/null 2>&1) || rc=$?
+assert "an unreadable watched file fails the sync" test "$rc" -ne 0
+git_q -C "$up" rm plugins/pstack/agents/ünï.md plugins/pstack/agents/dangling.md
+git_q -C "$up" commit -m drop-edge-agents
 
 write_tools "| Agent | task |" "Pass model from the sheet." "| loop | bash sleep |"
 tag_up v0.0.2.1.4
