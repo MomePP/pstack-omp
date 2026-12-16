@@ -115,6 +115,93 @@ assert "sync after ack changes nothing" test -z "$(git -C "$work" status --porce
 (cd "$work" && bash scripts/sync.sh --ack v0.0.2.1 >/dev/null)
 assert "ack is idempotent" test -z "$(git -C "$work" status --porcelain)"
 
+omp="$up/plugins/pstack/omp"
+tools="$up/plugins/pstack/skills/poteto-mode/references/omp-tools.md"
+mkdir -p "$omp" "$(dirname "$tools")"
+write_index() { # adapter-text code-line [mandate-file] [instructions-body]
+  printf 'const mandate = read("%s");\nconst adapter = `m\n%s`;\nfunction instructions(routed) {\n  %s\n}\n%s\n' \
+    "${3:-context.md}" "$1" "${4:-return routed ? adapter + mandate : adapter;}" "$2" > "$omp/index.mjs"
+}
+write_tools() { # tools-row model-text notes-row
+  printf '# OMP tool mapping\n\n%s\n\n## Model names\n\n%s\n\n## Per-skill notes\n\n%s\n' "$1" "$2" "$3" > "$tools"
+}
+tag_up() { git_q -C "$up" add -A; git_q -C "$up" commit -m "$1"; git_q -C "$up" tag "$1"; }
+ports() { grep '^port: ' <<<"$1" || true; }
+
+write_index "Read skill URLs." "export default function () {}"
+write_tools "| Agent | task |" "Use the sheet." "| loop | none |"
+tag_up v0.0.2.1.1
+out=$(cd "$work" && bash scripts/sync.sh v0.0.2.1.1)
+assert "new index.mjs is reported" grep -qx 'port: plugins/pstack/omp/index.mjs' <<<"$out"
+assert "new omp-tools.md is reported" grep -qx 'port: plugins/pstack/skills/poteto-mode/references/omp-tools.md' <<<"$out"
+(cd "$work" && bash scripts/sync.sh --ack v0.0.2.1.1 >/dev/null)
+assert "whole-file lock values are git blob shas" \
+  test "$(jq -r '.files["plugins/pstack/agents/x.md"]' "$work/port.lock.json")" = "$(git -C "$up" rev-parse HEAD:plugins/pstack/agents/x.md)"
+git_q -C "$work" add -A
+git_q -C "$work" commit -m acked-omp
+
+write_index "Read skill URLs." "export default function (omp) { omp.on('tool_call', () => {}); }"
+printf 'export const guard = 1;\n' > "$omp/model-guard.mjs"
+write_tools "| Agent | task |" "Pass model from the sheet." "| loop | none |"
+tag_up v0.0.2.1.2
+out=$(cd "$work" && bash scripts/sync.sh v0.0.2.1.2)
+assert "extension code, a new .mjs and the model section hold nothing" test -z "$(ports "$out")"
+
+write_index "Read skill URLs, never install paths." "export default function (omp) { omp.on('tool_call', () => {}); }"
+tag_up v0.0.2.1.3
+out=$(cd "$work" && bash scripts/sync.sh v0.0.2.1.3)
+assert "a changed adapter text is reported alone" test "$(ports "$out")" = 'port: plugins/pstack/omp/index.mjs'
+(cd "$work" && bash scripts/sync.sh --ack v0.0.2.1.3 >/dev/null)
+
+write_index $'Use \\`task\\`;\nRead skill URLs.' "export default function (omp) { omp.on('tool_call', () => {}); }"
+touch "$omp/.gitkeep"
+tag_up v0.0.2.1.3.1
+(cd "$work" && bash scripts/sync.sh --ack v0.0.2.1.3.1 >/dev/null)
+assert "an empty watched file acks" test "$(jq -r '.tag' "$work/port.lock.json")" = v0.0.2.1.3.1
+write_index $'Use \\`task\\`;\nRead skill URLs only.' "export default function (omp) { omp.on('tool_call', () => {}); }"
+tag_up v0.0.2.1.3.2
+out=$(cd "$work" && bash scripts/sync.sh v0.0.2.1.3.2)
+assert "adapter text after an escaped backtick is hashed" test "$(ports "$out")" = 'port: plugins/pstack/omp/index.mjs'
+(cd "$work" && bash scripts/sync.sh --ack v0.0.2.1.3.2 >/dev/null)
+
+write_index $'Use \\`task\\`;\nRead skill URLs only.' "export default function (omp) { omp.on('tool_call', () => {}); }" omp-context.md
+tag_up v0.0.2.1.3.3
+out=$(cd "$work" && bash scripts/sync.sh v0.0.2.1.3.3)
+assert "a changed mandate file is reported" test "$(ports "$out")" = 'port: plugins/pstack/omp/index.mjs'
+(cd "$work" && bash scripts/sync.sh --ack v0.0.2.1.3.3 >/dev/null)
+
+write_index $'Use \\`task\\`;\nRead skill URLs only.' "export default function (omp) { omp.on('tool_call', () => {}); }" omp-context.md "return adapter + mandate;"
+tag_up v0.0.2.1.3.4
+out=$(cd "$work" && bash scripts/sync.sh v0.0.2.1.3.4)
+assert "a changed instructions() body is reported" test "$(ports "$out")" = 'port: plugins/pstack/omp/index.mjs'
+
+printf 'agent\n' > "$up/plugins/pstack/agents/ünï.md"
+tag_up v0.0.2.1.3.5
+out=$(cd "$work" && bash scripts/sync.sh v0.0.2.1.3.5)
+assert "a non-ASCII agent path is reported" grep -qx 'port: plugins/pstack/agents/ünï.md' <<<"$out"
+ln -s missing.md "$up/plugins/pstack/agents/dangling.md"
+tag_up v0.0.2.1.3.6
+rc=0
+(cd "$work" && bash scripts/sync.sh v0.0.2.1.3.6 >/dev/null 2>&1) || rc=$?
+assert "an unreadable watched file fails the sync" test "$rc" -ne 0
+git_q -C "$up" rm plugins/pstack/agents/ünï.md plugins/pstack/agents/dangling.md
+git_q -C "$up" commit -m drop-edge-agents
+
+write_tools "| Agent | task |" "Pass model from the sheet." "| loop | bash sleep |"
+tag_up v0.0.2.1.4
+out=$(cd "$work" && bash scripts/sync.sh v0.0.2.1.4)
+assert "a changed row outside the model section is reported" grep -qx 'port: plugins/pstack/skills/poteto-mode/references/omp-tools.md' <<<"$out"
+
+printf 'const adapter = build();\nexport default function () {}\n' > "$omp/index.mjs"
+tag_up v0.0.2.1.5
+out=$(cd "$work" && bash scripts/sync.sh v0.0.2.1.5)
+assert "a missing adapter is reported once, as unparsed" test "$(ports "$out" | grep -c 'index.mjs')" = 1
+assert "the unparsed line names the fix" grep -qx 'port: plugins/pstack/omp/index.mjs (ported part not found; update ported_part in scripts/sync.sh)' <<<"$out"
+rc=0
+(cd "$work" && bash scripts/sync.sh --ack v0.0.2.1.5 >/dev/null 2>&1) || rc=$?
+assert "ack refuses a file whose ported part is missing" test "$rc" -ne 0
+git -C "$work" checkout -q -- .
+
 printf 'new\n' > "$up/plugins/pstack/agents/y.md"
 git_q -C "$up" add -A
 git_q -C "$up" commit -m new-agent

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copies pstack-claude's skills at a release tag into plugin/skills/ verbatim, and prints a `port:` line for
-# each upstream file that plugin/agents or plugin/rules port by hand and that differs from port.lock.json.
+# each upstream file whose hand-ported part (see ported_part) differs from port.lock.json.
 # Usage: scripts/sync.sh [TAG]         sync (default: latest v* tag)
 #        scripts/sync.sh --ack TAG     record the watched files at TAG as ported, touching nothing else
 set -euo pipefail
@@ -31,15 +31,47 @@ trap 'rm -rf "$tmp"' EXIT
 git -c advice.detachedHead=false clone -q --depth 1 --branch "$tag" "$src" "$tmp/up" \
   || { echo "sync: cannot clone $repo at $tag" >&2; exit 1; }
 
-verbatim_json=$(for a in "${verbatim_agents[@]}"; do echo "plugins/pstack/agents/$a.md"; done | jq -R . | jq -s .)
-files_json=$(git -C "$tmp/up" ls-tree -r HEAD -- "${watched_paths[@]}" \
-  | jq -R -n --argjson skip "$verbatim_json" '
-      [inputs | capture("^[0-9]+ blob (?<sha>[0-9a-f]+)\t(?<path>.*)$")
-       | select(.path as $p | $skip | index($p) | not)
-       | {key: .path, value: .sha}] | from_entries' \
-  | jq -S .)
+# Prints the part of an upstream file that plugin/agents or plugin/rules port by hand, so a change elsewhere in it
+# does not hold the sync. Returns 1 for a file with nothing to port, 2 when the ported part is not found.
+ported_part() { # path
+  local file="$tmp/up/$1"
+  case $1 in
+    plugins/pstack/omp/index.mjs) # the prompt text OMP gets: adapter, mandate file, how instructions() joins them, who gets it
+      awk '/^[[:space:]]*const adapter = `/ { f = 1; found = 1 }
+        f { print; if (/(^|[^\\])`;[[:space:]]*$/) f = 0; next }
+        /^function instructions\(/ { g = 1 }
+        g || /^const mandate =|systemPrompt:/ { print }
+        g && /^}/ { g = 0 }
+        END { exit !found }' "$file" || return 2 ;;
+    plugins/pstack/omp/*.mjs) return 1 ;; # extension code: this repo ships rules instead of the extension
+    */omp-tools.md) awk '/^## / { skip = ($0 == "## Model names") } !skip' "$file" || return 3 ;; # "## Model names" is not ported: pinned agents replace it
+    *) cat "$file" || return 3 ;;
+  esac
+}
+
+files_tsv=
+unparsed=()
+while IFS= read -r path; do
+  for a in "${verbatim_agents[@]}"; do
+    [ "$path" = "plugins/pstack/agents/$a.md" ] && continue 2
+  done
+  rc=0
+  part=$(ported_part "$path") || rc=$?
+  case $rc in
+    0) ;;
+    1) continue ;;
+    2) unparsed+=("$path"); continue ;;
+    *) echo "sync: cannot read $path at $tag" >&2; exit 1 ;;
+  esac
+  files_tsv+="$path"$'\t'"$(printf '%s\n' "$part" | git hash-object --stdin)"$'\n'
+done < <(git -c core.quotePath=false -C "$tmp/up" ls-tree -r --name-only HEAD -- "${watched_paths[@]}")
+files_json=$(printf '%s' "$files_tsv" | jq -R -n '[inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries' | jq -S .)
 
 if $ack; then
+  if [ ${#unparsed[@]} -ne 0 ]; then
+    printf 'sync: cannot find the ported part of %s; update ported_part in scripts/sync.sh\n' "${unparsed[@]}" >&2
+    exit 1
+  fi
   jq -n --arg tag "$tag" --argjson files "$files_json" '{tag: $tag, files: $files}' > port.lock.json
   echo "acked $tag: $(jq '.files | length' port.lock.json) files"
   exit 0
@@ -88,9 +120,11 @@ comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed '/^$/d; s/^/
 comm -23 <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed '/^$/d; s/^/removed: /'
 
 recorded=$(jq -c '.files // {}' port.lock.json 2>/dev/null || echo '{}')
-jq -nr --argjson new "$files_json" --argjson old "$recorded" '
+unparsed_json=$(printf '%s\n' ${unparsed[@]+"${unparsed[@]}"} | jq -R 'select(. != "")' | jq -s .)
+jq -nr --argjson new "$files_json" --argjson old "$recorded" --argjson unparsed "$unparsed_json" '
   ($new | to_entries[] | select($old[.key] != .value) | "port: " + .key),
-  ($old | keys[] | select($new[.] == null) | "port: " + . + " (removed upstream)")' | sort
+  ($old | keys[] | select($new[.] == null and (IN($unparsed[]) | not)) | "port: " + . + " (removed upstream)"),
+  ($unparsed[] | "port: " + . + " (ported part not found; update ported_part in scripts/sync.sh)")' | sort
 for p in ${removed_agents[@]+"${removed_agents[@]}"}; do
   echo "port: $p (removed upstream)"
 done
