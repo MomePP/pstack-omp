@@ -49,7 +49,7 @@ jobs:
               echo "Auto-merge: off. The gate failed; fix it on main and rerun the sync."
             elif [ "$port" -ne 0 ]; then
               from=$(jq -r '.tag // empty' port.lock.json 2>/dev/null || true)
-              echo "Auto-merge: off. Upstream changed files that plugin/agents or plugin/rules port by hand (the \`port:\` lines below)."
+              echo "Auto-merge: off. Upstream changed the parts of files that plugin/agents or plugin/rules port by hand (the \`port:\` lines below)."
               if [ -n "$from" ]; then
                 echo "Changes since the last ported tag: https://github.com/michael-denyer/pstack-claude/compare/$from...$tag"
               fi
