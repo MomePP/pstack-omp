@@ -1,11 +1,11 @@
 {
-  "tag": "v0.9.185",
+  "tag": "v0.9.188",
   "files": {
     "plugins/pstack/agents/poteto-agent.md": "3a29269be907eeda7f2b7754bee140ebe5ed48d9",
     "plugins/pstack/agents/thermo-nuclear-code-quality-review-subagent.md": "5147f9bcbf348de34e28fad423a8c63824d4dd5d",
     "plugins/pstack/agents/thermo-nuclear-review-subagent.md": "9a1ea104b3d63314fd50b426e20ee0bfc9f05f59",
     "plugins/pstack/hooks/session-start-context.md": "9c622cf09081fc51e4a0fb8fe4d3de404f66fafe",
-    "plugins/pstack/omp/index.mjs": "f6be9a6e9f33dd5ee33e6e00dd9bca11dedc5993",
-    "plugins/pstack/skills/poteto-mode/references/omp-tools.md": "77e434aa81077b99e1173f16abcc5dfb36656810"
+    "plugins/pstack/omp/index.mjs": "84c5b36ae717c7a8eec4c5a0b4e62d545d188e4b",
+    "plugins/pstack/skills/poteto-mode/references/omp-tools.md": "400b45088ed92a194cac8385095a8850a9e030b8"
   }
 }
